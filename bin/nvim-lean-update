@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+# One-shot updater for the nvim-lean setup. Use --check to only report.
+set -euo pipefail
+
+export PATH="$HOME/.local/opt/go/bin:$HOME/go/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+export NVIM_APPNAME=nvim-lean
+
+CHECK=0
+case "${1:-}" in
+    --check) CHECK=1 ;;
+    "") ;;
+    *) echo "usage: nvim-lean-update [--check]" >&2; exit 2 ;;
+esac
+
+CFG="${XDG_CONFIG_HOME:-$HOME/.config}/nvim-lean"
+STATE="$HOME/.local/state/nvim-lean"
+OPT="$HOME/.local/opt"
+BIN="$HOME/.local/bin"
+mkdir -p "$STATE" "$OPT" "$BIN"
+
+case "$(uname -m)" in
+    aarch64|arm64) ARCH=arm64; TS_ARCH=arm64 ;;
+    x86_64) ARCH=x86_64; TS_ARCH=x64 ;;
+    *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
+esac
+
+SUMMARY=()
+record() { SUMMARY+=("$(printf '%-28s %s' "$1" "$2")"); echo "$2  [$1]"; }
+section() { printf '\n== %s ==\n' "$1"; }
+gh_latest() { curl -fsSL --max-time 15 "https://api.github.com/repos/$1/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1; }
+ver_of() { grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$2" ]; } # newer CURRENT LATEST
+
+section "Neovim"
+if tag=$(gh_latest neovim/neovim) && [ -n "$tag" ]; then
+    cur=$(nvim --version | head -1 | ver_of)
+    if newer "$cur" "${tag#v}"; then
+        if [ $CHECK = 1 ]; then
+            record neovim "⚠ outdated: $cur -> ${tag#v}"
+        else
+            tmp=$(mktemp -d)
+            if curl -fsSL --max-time 300 -o "$tmp/nvim.tar.gz" "https://github.com/neovim/neovim/releases/download/$tag/nvim-linux-$ARCH.tar.gz" \
+                && mkdir "$tmp/x" && tar -xzf "$tmp/nvim.tar.gz" -C "$tmp/x"; then
+                prev=$(readlink -f "$BIN/nvim" || true)
+                rm -rf "$OPT/nvim-$tag"
+                mv "$tmp/x/nvim-linux-$ARCH" "$OPT/nvim-$tag"
+                ln -sfn "$OPT/nvim-$tag/bin/nvim" "$BIN/nvim"
+                record neovim "⬆ updated: $cur -> ${tag#v}"
+                echo "   rollback: ln -sfn $prev $BIN/nvim"
+            else
+                record neovim "✗ failed to download/extract $tag"
+            fi
+            rm -rf "$tmp"
+        fi
+    else
+        record neovim "✓ up to date ($cur)"
+    fi
+else
+    record neovim "✗ could not query latest release (offline?)"
+fi
+
+section "tree-sitter CLI"
+if tag=$(gh_latest tree-sitter/tree-sitter) && [ -n "$tag" ]; then
+    cur=$(tree-sitter --version 2>/dev/null | ver_of || true)
+    if [ -z "$cur" ] || newer "$cur" "${tag#v}"; then
+        if [ $CHECK = 1 ]; then
+            record tree-sitter "⚠ outdated: ${cur:-none} -> ${tag#v}"
+        else
+            tmp=$(mktemp -d)
+            if curl -fsSL --max-time 300 -o "$tmp/ts.gz" "https://github.com/tree-sitter/tree-sitter/releases/download/$tag/tree-sitter-linux-$TS_ARCH.gz" \
+                && gunzip -c "$tmp/ts.gz" > "$tmp/tree-sitter" && chmod +x "$tmp/tree-sitter" && "$tmp/tree-sitter" --version >/dev/null; then
+                mv "$tmp/tree-sitter" "$BIN/tree-sitter"
+                record tree-sitter "⬆ updated: ${cur:-none} -> ${tag#v}"
+            else
+                record tree-sitter "✗ failed to download $tag"
+            fi
+            rm -rf "$tmp"
+        fi
+    else
+        record tree-sitter "✓ up to date ($cur)"
+    fi
+else
+    record tree-sitter "✗ could not query latest release (offline?)"
+fi
+
+nv() { nvim --headless "$@" +qa 2>&1; }
+# headless lazy prints task logs; keep only our marker lines
+markers() { grep -E "^(UPD|MASON|lazy outdated|mason outdated)" || true; }
+
+if [ $CHECK = 1 ]; then
+    section "Plugins + Mason (check only)"
+    tmp=$(mktemp)
+    cat > "$tmp" <<'LUA'
+require("lazy.manage").check({ show = false, concurrency = 8 }):wait()
+local n = 0
+for name, p in pairs(require("lazy.core.config").plugins) do
+    if p._.updates then n = n + 1; io.stdout:write("UPD " .. name .. "\n") end
+end
+io.stdout:write("lazy outdated: " .. n .. "\n")
+local reg = require("mason-registry")
+local done = false
+reg.refresh(function() done = true end)
+vim.wait(60000, function() return done end, 100)
+local outdated = require("config.update").outdated_mason()
+for _, name in ipairs(outdated) do io.stdout:write("MASON " .. name .. "\n") end
+local out = #outdated
+io.stdout:write("mason outdated: " .. out .. "\n")
+LUA
+    res=$(nv "+luafile $tmp" | markers); rm -f "$tmp"
+    echo "$res"
+    lz=$(echo "$res" | sed -n 's/^lazy outdated: //p'); ma=$(echo "$res" | sed -n 's/^mason outdated: //p')
+    if [ "${lz:-0}" = 0 ]; then record plugins "✓ up to date"; else record plugins "⚠ $lz outdated"; fi
+    if [ "${ma:-0}" = 0 ]; then record mason "✓ up to date"; else record mason "⚠ $ma outdated"; fi
+    record treesitter-parsers "- not checked in --check mode (updated by :Update)"
+else
+    section "Lock file backup"
+    if [ -f "$CFG/lazy-lock.json" ]; then
+        bdir="$STATE/lock-backups"; mkdir -p "$bdir"
+        bk="$bdir/lazy-lock-$(date +%Y%m%d-%H%M%S).json"
+        cp "$CFG/lazy-lock.json" "$bk"
+        ls -1t "$bdir"/lazy-lock-*.json | tail -n +21 | xargs -r rm -f
+        record lock-backup "✓ $bk"
+        echo "   restore: cp $bk $CFG/lazy-lock.json && NVIM_APPNAME=nvim-lean nvim --headless '+Lazy! restore' +qa"
+    else
+        record lock-backup "✓ no lock file yet"
+    fi
+
+    section "Plugins"
+    if nv "+Lazy! sync" >"$STATE/lazy-sync.log"; then
+        changed=$( (diff <(grep '"commit"' "${bk:-/dev/null}" 2>/dev/null) <(grep '"commit"' "$CFG/lazy-lock.json") || true) | grep -c '^>' || true)
+        if [ "${changed:-0}" -gt 0 ]; then record plugins "⬆ $changed plugin(s) updated/added (git diff lazy-lock.json)"; else record plugins "✓ no plugin changes"; fi
+    else record plugins "✗ Lazy sync failed (log: $STATE/lazy-sync.log)"; fi
+
+    section "Mason tools"
+    if nv "+lua local d=false; require('mason-registry').refresh(function() d=true end); vim.wait(60000, function() return d end, 100)" "+MasonToolsUpdateSync" >"$STATE/mason-update.log"; then
+        record mason "✓ MasonToolsUpdateSync done"
+    else
+        record mason "✗ mason update failed (log: $STATE/mason-update.log)"
+    fi
+
+    section "Treesitter parsers"
+    if nv "+TSEnsure" "+lua require('nvim-treesitter').update():wait(600000)" >"$STATE/ts-update.log"; then
+        record treesitter-parsers "✓ parsers installed/updated"
+    else
+        record treesitter-parsers "✗ parser update failed (log: $STATE/ts-update.log)"
+    fi
+fi
+
+section "Rust"
+if command -v rustup >/dev/null; then
+    if [ $CHECK = 0 ]; then rustup component add rust-analyzer rustfmt clippy 2>&1 | tail -2; fi
+    chk=$(rustup check 2>&1 || true); echo "$chk"
+    if echo "$chk" | grep -q "Update available"; then record rustup "⚠ toolchain update available (run rustup update yourself)"; else record rustup "✓ toolchains up to date"; fi
+else
+    record rustup "- rustup not installed"
+fi
+
+section "JDK for jdtls"
+# jdtls tracks recent Java releases; keep the latest Temurin LTS JDK private to nvim-lean (system Java untouched).
+JDK="$HOME/.local/share/nvim-lean/jdk"
+JARCH=$([ "$ARCH" = arm64 ] && echo aarch64 || echo x64)
+lts=$(curl -fsSL --max-time 15 https://api.adoptium.net/v3/info/available_releases | python3 -c 'import json,sys;print(json.load(sys.stdin)["most_recent_lts"])' 2>/dev/null || true)
+meta=""
+[ -n "$lts" ] && meta=$(curl -fsSL --max-time 15 "https://api.adoptium.net/v3/assets/latest/$lts/hotspot?architecture=$JARCH&image_type=jdk&os=linux&vendor=eclipse" \
+    | python3 -c 'import json,sys;d=json.load(sys.stdin)[0];print(d["release_name"],d["binary"]["package"]["link"],d["binary"]["package"]["checksum"])' 2>/dev/null || true)
+if [ -z "$meta" ]; then
+    record jdk "✗ could not query Adoptium (offline?)"
+else
+    read -r rel link sum <<<"$meta"
+    cur=$(cat "$JDK/.release_name" 2>/dev/null || echo none)
+    if [ "$cur" = "$rel" ]; then
+        record jdk "✓ up to date ($rel)"
+    elif [ $CHECK = 1 ]; then
+        record jdk "⚠ outdated: $cur -> $rel"
+    else
+        tmp=$(mktemp -d)
+        if curl -fsSL --max-time 600 -o "$tmp/jdk.tgz" "$link" && echo "$sum  $tmp/jdk.tgz" | sha256sum -c --quiet \
+            && mkdir "$tmp/x" && tar -xzf "$tmp/jdk.tgz" -C "$tmp/x" --strip-components=1 && "$tmp/x/bin/java" -version >/dev/null 2>&1; then
+            echo "$rel" > "$tmp/x/.release_name"
+            rm -rf "$JDK.prev"; [ -d "$JDK" ] && mv "$JDK" "$JDK.prev"
+            mv "$tmp/x" "$JDK"
+            record jdk "⬆ updated: $cur -> $rel (previous kept at $JDK.prev)"
+        else
+            record jdk "✗ download/verify failed for $rel"
+        fi
+        rm -rf "$tmp"
+    fi
+fi
+
+section "Toolchains (report only)"
+if command -v go >/dev/null; then
+    cur=$(go version | ver_of)
+    json=$(curl -fsSL --max-time 15 'https://go.dev/dl/?mode=json' || true)
+    lat=$(printf '%s' "$json" | sed -n 's/.*"version": *"go\([0-9.]*\)".*/\1/p' | head -1)
+    if [ -z "$lat" ]; then record go "✗ could not query latest"; elif newer "$cur" "$lat"; then record go "⚠ outdated: $cur -> $lat"; else record go "✓ up to date ($cur)"; fi
+fi
+if command -v node >/dev/null; then
+    cur=$(node -v | tr -d v)
+    json=$(curl -fsSL --max-time 15 https://nodejs.org/dist/index.json || true)
+    lat=$(printf '%s' "$json" | tr '}' '\n' | grep -v '"lts":false' | sed -n 's/.*"version":"v\([0-9.]*\)".*/\1/p' | head -1)
+    if [ -z "$lat" ]; then record node "✗ could not query latest LTS"
+    elif [ "${cur%%.*}" = "${lat%%.*}" ] && ! newer "$cur" "$lat"; then record node "✓ up to date on LTS line ($cur)"
+    elif newer "$cur" "$lat"; then record node "⚠ newer LTS available: $cur -> $lat"
+    else record node "✓ $cur (LTS is $lat)"; fi
+fi
+if command -v java >/dev/null; then record java "ℹ $(java -version 2>&1 | head -1)"; fi
+
+section "Health"
+hf="$STATE/health-$(date +%Y-%m-%d).txt"
+nvim --headless "+lua require('lazy').load({ plugins = { 'blink.cmp', 'conform.nvim' } })" "+checkhealth vim.health vim.lsp vim.treesitter lazy mason nvim-treesitter blink.cmp conform" "+w! $hf" +qa >/dev/null 2>&1 || true
+if [ -s "$hf" ]; then
+    # Filtered as noise (see README): optional package managers Mason can use, headless-only terminfo,
+    # filetypes of servers' template languages that Neovim has no detection for, empty site/pack dir.
+    noise="(luarocks|Composer|PHP|julia|Ruby|Java|pip|python3?|pwsh|powershell|wget|gzip|Go): not available|TERM not set|infocmp|Unknown filetype|found existing packages at|clipboard|prettier unavailable|may show up as \"disabled\""
+    nerr=$(grep -c 'ERROR' "$hf" || true); nwarn=$(grep -c 'WARNING' "$hf" || true)
+    shown=$(grep -E 'ERROR|WARNING' "$hf" | grep -vE "$noise" || true)
+    echo "full report: $hf  (raw: $nerr ERROR, $nwarn WARNING; $(printf '%s\n' "$shown" | grep -c . || true) shown after noise filter)"
+    [ -n "$shown" ] && printf '%s\n' "$shown" | sed 's/^/  /'
+    record health "raw $nerr error(s)/$nwarn warning(s); $(printf '%s\n' "$shown" | grep -c . || true) after filter -> $hf"
+else
+    record health "✗ checkhealth produced no output"
+fi
+
+section "Summary"
+printf '%s\n' "${SUMMARY[@]}"
