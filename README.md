@@ -11,11 +11,10 @@ Clone and run the installer (it symlinks the config to `~/.config/nvim-lean`, li
 ```sh
 git clone git@github.com:sricharanandra/nvchad-config.git ~/nvim-lean
 cd ~/nvim-lean
-git checkout nvim-lean
 ./install.sh
 ```
 
-This config lives on the `nvim-lean` branch of the `nvchad-config` repo, next to the NvChad config on `main`.
+This is the `main` branch of the `nvchad-config` repo; the old NvChad config is preserved on the `nvchad` branch.
 
 ## Launch
 
