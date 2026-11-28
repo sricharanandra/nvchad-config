@@ -1,3 +1,4 @@
+-- "sql" is omitted: its queries fail to parse against the parser after an :Update sync (upstream regression).
 local parsers = {
     "bash",
     "css",
@@ -26,7 +27,6 @@ local parsers = {
     "regex",
     "rust",
     "scss",
-    "sql",
     "toml",
     "tsx",
     "typescript",

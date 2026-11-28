@@ -210,7 +210,7 @@ nvim --headless "+lua require('lazy').load({ plugins = { 'blink.cmp', 'conform.n
 if [ -s "$hf" ]; then
     # Filtered as noise (see README): optional package managers Mason can use, headless-only terminfo,
     # filetypes of servers' template languages that Neovim has no detection for, empty site/pack dir.
-    noise="(luarocks|Composer|PHP|julia|Ruby|Java|pip|python3?|pwsh|powershell|wget|gzip|Go): not available|TERM not set|infocmp|Unknown filetype|found existing packages at|clipboard|prettier unavailable|may show up as \"disabled\""
+    noise="(luarocks|Composer|PHP|julia|RubyGem|Ruby|javac|Java|pip|python3?|pwsh|powershell|wget|gzip|Go): not available|TERM not set|infocmp|Unknown filetype|found existing packages at|clipboard|prettier unavailable|may show up as \"disabled\""
     nerr=$(grep -c 'ERROR' "$hf" || true); nwarn=$(grep -c 'WARNING' "$hf" || true)
     shown=$(grep -E 'ERROR|WARNING' "$hf" | grep -vE "$noise" || true)
     echo "full report: $hf  (raw: $nerr ERROR, $nwarn WARNING; $(printf '%s\n' "$shown" | grep -c . || true) shown after noise filter)"
