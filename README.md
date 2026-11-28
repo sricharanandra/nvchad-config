@@ -1,16 +1,17 @@
-# nvim-lean
+# nvim
 
 Lean Neovim 0.12 config using only native APIs where possible (`vim.lsp.config/enable`, built-in `gc`, native terminals).
-Everything lives under `NVIM_APPNAME=nvim-lean`, so it is isolated from any other Neovim config.
+This replaces the previous NvChad setup — it is a normal `~/.config/nvim`, so plain `nvim` loads it.
 
 ## Install
 
-Clone and run the installer (it symlinks the config to `~/.config/nvim-lean`, links the updater into
-`~/.local/bin`, and reports any missing Arch packages):
+Clone and run the installer. It points `~/.config/nvim` at this repo (backing up any existing config, e.g. your
+old NvChad, to `~/.config/nvim.nvchad-backup-<timestamp>`), links the updater into `~/.local/bin`, and reports
+any missing Arch packages:
 
 ```sh
-git clone git@github.com:sricharanandra/nvchad-config.git ~/nvim-lean
-cd ~/nvim-lean
+git clone git@github.com:sricharanandra/nvchad-config.git ~/nvim-config
+cd ~/nvim-config
 ./install.sh
 ```
 
@@ -19,11 +20,11 @@ This is the `main` branch of the `nvchad-config` repo; the old NvChad config is 
 ## Launch
 
 ```sh
-alias vl='NVIM_APPNAME=nvim-lean nvim'
+nvim
 ```
 
 First launch installs plugins (lazy.nvim), Mason tools and treesitter parsers in the background.
-To pin plugins to the tested versions first: `NVIM_APPNAME=nvim-lean nvim --headless "+Lazy! restore" +qa`.
+To pin plugins to the tested versions first: `nvim --headless "+Lazy! restore" +qa`.
 Needs `git`, `curl`, `unzip`, `gcc`, `make`, the `tree-sitter` CLI, `fd` and `ripgrep` (`<leader>fw` needs `rg`).
 On Arch: `sudo pacman -S --needed neovim git curl unzip tree-sitter fd ripgrep base-devel`.
 
@@ -73,15 +74,15 @@ word-wrapped underneath it (`virtual_lines`). `]d`/`[d` jump between them, `<C-w
 
 ## Updating and rollback
 
-`:Update` (or `nvim-lean-update`, linked into `~/.local/bin` by `install.sh`) updates everything in one go: Neovim, the tree-sitter CLI,
+`:Update` (or `nvim-update`, linked into `~/.local/bin` by `install.sh`) updates everything in one go: Neovim, the tree-sitter CLI,
 plugins, Mason tools, treesitter parsers, `rust-analyzer`/`rustfmt`/`clippy`, the private JDK used by jdtls, then reports Go/Node/Java/rustup toolchains
-(report only) and writes a health report to `~/.local/state/nvim-lean/health-<date>.txt`.
-`:UpdateCheck` / `nvim-lean-update --check` only reports. A daily, non-blocking check at startup notifies once if Neovim
+(report only) and writes a health report to `~/.local/state/nvim/health-<date>.txt`.
+`:UpdateCheck` / `nvim-update --check` only reports. A daily, non-blocking check at startup notifies once if Neovim
 or any Mason package is outdated (lazy.nvim's own checker reports plugin updates).
 
 Rollback:
-- Plugins: each update first copies `lazy-lock.json` to `~/.local/state/nvim-lean/lock-backups/` (last 20 kept).
-  Restore with `cp <backup> ~/nvim-lean/lazy-lock.json` then `:Lazy restore`. Or `git checkout lazy-lock.json`.
+- Plugins: each update first copies `lazy-lock.json` to `~/.local/state/nvim/lock-backups/` (last 20 kept).
+  Restore with `cp <backup> ~/.config/nvim/lazy-lock.json` then `:Lazy restore`. Or `git checkout lazy-lock.json`.
 - Neovim: previous releases stay in `~/.local/opt/nvim-<tag>`; `ln -sfn ~/.local/opt/nvim-<old>/bin/nvim ~/.local/bin/nvim`.
 
 Health report noise that the script filters out (all intentional): disabled node/python/perl/ruby providers; optional Mason
@@ -91,7 +92,7 @@ conform's unused `prettier` fallback and blink's "providers may show as disabled
 
 ## Notes
 
-- `jdtls` >= 1.62 needs Java 25+. The updater keeps the latest Temurin LTS JDK in `~/.local/share/nvim-lean/jdk`
+- `jdtls` >= 1.62 needs Java 25+. The updater keeps the latest Temurin LTS JDK in `~/.local/share/nvim/jdk`
   (checksum-verified, previous kept as `jdk.prev`) and it is used for jdtls only (`JAVA_HOME`); system Java is untouched.
 - `docker-compose.yml`/`compose.yaml` are detected as `yaml.docker-compose` (Neovim has no such detection) so the compose server attaches.
 - `eslint` only attaches with an eslint config; `tailwindcss` only with a `tailwind.config.*` or a `package.json` that

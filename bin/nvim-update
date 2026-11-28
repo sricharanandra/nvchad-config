@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
-# One-shot updater for the nvim-lean setup. Use --check to only report.
+# One-shot updater for this Neovim config. Use --check to only report.
 set -euo pipefail
 
 export PATH="$HOME/.local/opt/go/bin:$HOME/go/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
-export NVIM_APPNAME=nvim-lean
 
 CHECK=0
 case "${1:-}" in
     --check) CHECK=1 ;;
     "") ;;
-    *) echo "usage: nvim-lean-update [--check]" >&2; exit 2 ;;
+    *) echo "usage: nvim-update [--check]" >&2; exit 2 ;;
 esac
 
-CFG="${XDG_CONFIG_HOME:-$HOME/.config}/nvim-lean"
-STATE="$HOME/.local/state/nvim-lean"
+CFG="${XDG_CONFIG_HOME:-$HOME/.config}/nvim"
+STATE="$HOME/.local/state/nvim"
 OPT="$HOME/.local/opt"
 BIN="$HOME/.local/bin"
 mkdir -p "$STATE" "$OPT" "$BIN"
@@ -120,7 +119,7 @@ else
         cp "$CFG/lazy-lock.json" "$bk"
         ls -1t "$bdir"/lazy-lock-*.json | tail -n +21 | xargs -r rm -f
         record lock-backup "✓ $bk"
-        echo "   restore: cp $bk $CFG/lazy-lock.json && NVIM_APPNAME=nvim-lean nvim --headless '+Lazy! restore' +qa"
+        echo "   restore: cp $bk $CFG/lazy-lock.json && nvim --headless '+Lazy! restore' +qa"
     else
         record lock-backup "✓ no lock file yet"
     fi
@@ -156,8 +155,8 @@ else
 fi
 
 section "JDK for jdtls"
-# jdtls tracks recent Java releases; keep the latest Temurin LTS JDK private to nvim-lean (system Java untouched).
-JDK="$HOME/.local/share/nvim-lean/jdk"
+# jdtls tracks recent Java releases; keep the latest Temurin LTS JDK private to this config (system Java untouched).
+JDK="$HOME/.local/share/nvim/jdk"
 JARCH=$([ "$ARCH" = arm64 ] && echo aarch64 || echo x64)
 lts=$(curl -fsSL --max-time 15 https://api.adoptium.net/v3/info/available_releases | python3 -c 'import json,sys;print(json.load(sys.stdin)["most_recent_lts"])' 2>/dev/null || true)
 meta=""

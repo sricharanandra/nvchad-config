@@ -1,7 +1,7 @@
 -- :Update / :UpdateCheck run the external script; a throttled daily check nudges when something is stale.
 local M = {}
 
-local script = vim.fn.expand("~/.local/bin/nvim-lean-update")
+local script = vim.fn.expand("~/.local/bin/nvim-update")
 local stamp = vim.fn.stdpath("state") .. "/update-check"
 local interval = 24 * 60 * 60
 
@@ -51,7 +51,7 @@ local function check()
         pending = pending - 1
         if pending == 0 and #findings > 0 then
             table.insert(findings, "Run :Update to update (or :UpdateCheck for details).")
-            vim.notify(table.concat(findings, "\n"), vim.log.levels.WARN, { title = "nvim-lean" })
+            vim.notify(table.concat(findings, "\n"), vim.log.levels.WARN, { title = "nvim" })
         end
     end
 

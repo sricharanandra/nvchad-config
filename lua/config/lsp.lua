@@ -89,7 +89,7 @@ vim.lsp.config("tailwindcss", {
     end,
 })
 
--- Recent jdtls needs a newer Java than the system one; nvim-lean-update keeps the latest LTS JDK here.
+-- Recent jdtls needs a newer Java than the system one; the updater keeps the latest LTS JDK here.
 local jdk = vim.fn.stdpath("data") .. "/jdk"
 if vim.uv.fs_stat(jdk) then
     vim.lsp.config("jdtls", { cmd_env = { JAVA_HOME = jdk } })
